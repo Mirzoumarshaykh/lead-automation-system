@@ -1,0 +1,16 @@
+From: office@initech.example.com
+Subject: Quote Request
+Date: 2024-03-17
+
+Hi there,
+
+We are Initech, a mid-size firm looking for a lead management solution.
+Company: Initech
+Tax-ID: 55-1234567
+Contact: office@initech.example.com
+
+Please send us pricing information.
+
+Thanks,
+Office Manager
+Initech

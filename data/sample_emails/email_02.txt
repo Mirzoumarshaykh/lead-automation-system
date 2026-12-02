@@ -1,0 +1,16 @@
+From: procurement@globex.example.com
+Subject: Partnership Inquiry - Globex Corporation
+Date: 2024-03-16
+
+Good day,
+
+Globex Corporation is evaluating automation solutions for our sales pipeline.
+Company: Globex Corporation
+Tax-ID: 98-7654321
+Contact: procurement@globex.example.com
+
+We'd appreciate a callback this week.
+
+Regards,
+Procurement Team
+Globex Corporation

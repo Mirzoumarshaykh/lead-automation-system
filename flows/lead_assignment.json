@@ -1,0 +1,317 @@
+{
+  "id": "lead_assignment",
+  "name": "Lead Assignment Flow",
+  "description": "Ingest email lead, enrich from CRM and billing, assign manager, record, notify.",
+  "entry": "step_01",
+  "actions": [
+    {
+      "id": "step_01",
+      "type": "Alert",
+      "label": "Start flow",
+      "params": {"message": "Lead assignment flow started"},
+      "transitions": {"success": "step_02"}
+    },
+    {
+      "id": "step_02",
+      "type": "HTTP.Get",
+      "label": "Fetch next email",
+      "params": {
+        "url": "http://mock/email/next",
+        "response_variable": "raw_email"
+      },
+      "transitions": {"success": "step_03", "error": "step_bad_no_email"}
+    },
+    {
+      "id": "step_bad_no_email",
+      "type": "Alert",
+      "label": "No email available",
+      "params": {"message": "No new email found, stopping."},
+      "transitions": {"success": "BadEnd"}
+    },
+    {
+      "id": "step_03",
+      "type": "Regex",
+      "label": "Extract company name",
+      "params": {
+        "source": "{-Variable.raw_email-}",
+        "pattern": "Company:\\s*([^\\n]+)",
+        "target_variable": "company_name"
+      },
+      "transitions": {"success": "step_04", "error": "step_04"},
+      "IsNotNecessarily": true
+    },
+    {
+      "id": "step_04",
+      "type": "Regex",
+      "label": "Extract tax ID",
+      "params": {
+        "source": "{-Variable.raw_email-}",
+        "pattern": "Tax-ID:\\s*([0-9\\-]+)",
+        "target_variable": "tax_id"
+      },
+      "transitions": {"success": "step_05", "error": "step_05"},
+      "IsNotNecessarily": true
+    },
+    {
+      "id": "step_05",
+      "type": "Regex",
+      "label": "Extract contact email",
+      "params": {
+        "source": "{-Variable.raw_email-}",
+        "pattern": "From:\\s*([\\w.+-]+@[\\w.-]+\\.[a-z]{2,})",
+        "target_variable": "contact_email"
+      },
+      "transitions": {"success": "step_06", "error": "step_06"},
+      "IsNotNecessarily": true
+    },
+    {
+      "id": "step_06",
+      "type": "Regex",
+      "label": "Extract subject line",
+      "params": {
+        "source": "{-Variable.raw_email-}",
+        "pattern": "Subject:\\s*([^\\n]+)",
+        "target_variable": "email_subject"
+      },
+      "transitions": {"success": "step_07", "error": "step_07"},
+      "IsNotNecessarily": true
+    },
+    {
+      "id": "step_07",
+      "type": "If",
+      "label": "Check company name extracted",
+      "params": {"condition": "{-Variable.company_name-} != \"\""},
+      "transitions": {"true": "step_08", "false": "step_08_fallback"}
+    },
+    {
+      "id": "step_08_fallback",
+      "type": "SetValue",
+      "label": "Set default company name",
+      "params": {"variable": "company_name", "value": "Unknown Company"},
+      "transitions": {"success": "step_08"}
+    },
+    {
+      "id": "step_08",
+      "type": "HTTP.Get",
+      "label": "CRM lookup by company name",
+      "params": {
+        "url": "http://mock/crm/lookup?company={-Variable.company_name-}",
+        "response_variable": "crm_response"
+      },
+      "transitions": {"success": "step_09", "error": "step_09_no_crm"},
+      "IsNotNecessarily": true
+    },
+    {
+      "id": "step_09_no_crm",
+      "type": "SetValue",
+      "label": "Mark as new company",
+      "params": {"variable": "crm_status", "value": "new"},
+      "transitions": {"success": "step_10"}
+    },
+    {
+      "id": "step_09",
+      "type": "JsonParse",
+      "label": "Parse CRM company_id",
+      "params": {
+        "source": "{-Variable.crm_response-}",
+        "path": "company_id",
+        "target_variable": "crm_company_id"
+      },
+      "transitions": {"success": "step_09b", "error": "step_09_no_crm"}
+    },
+    {
+      "id": "step_09b",
+      "type": "JsonParse",
+      "label": "Parse CRM status",
+      "params": {
+        "source": "{-Variable.crm_response-}",
+        "path": "status",
+        "target_variable": "crm_status"
+      },
+      "transitions": {"success": "step_10", "error": "step_10"},
+      "IsNotNecessarily": true
+    },
+    {
+      "id": "step_10",
+      "type": "If",
+      "label": "Check CRM status is active",
+      "params": {"condition": "{-Variable.crm_status-} == \"active\""},
+      "transitions": {"true": "step_11", "false": "step_10b"}
+    },
+    {
+      "id": "step_10b",
+      "type": "Alert",
+      "label": "Non-active CRM record noted",
+      "params": {"message": "CRM status: {-Variable.crm_status-} for {-Variable.company_name-}"},
+      "transitions": {"success": "step_11"}
+    },
+    {
+      "id": "step_11",
+      "type": "HTTP.Get",
+      "label": "Billing lookup by tax ID",
+      "params": {
+        "url": "http://mock/billing/lookup?tax_id={-Variable.tax_id-}",
+        "response_variable": "billing_response"
+      },
+      "transitions": {"success": "step_12", "error": "step_12_no_billing"},
+      "IsNotNecessarily": true
+    },
+    {
+      "id": "step_12_no_billing",
+      "type": "SetValue",
+      "label": "Set billing tier unknown",
+      "params": {"variable": "billing_tier", "value": "unknown"},
+      "transitions": {"success": "step_13"}
+    },
+    {
+      "id": "step_12",
+      "type": "JsonParse",
+      "label": "Parse billing tier",
+      "params": {
+        "source": "{-Variable.billing_response-}",
+        "path": "tier",
+        "target_variable": "billing_tier"
+      },
+      "transitions": {"success": "step_13", "error": "step_12_no_billing"},
+      "IsNotNecessarily": true
+    },
+    {
+      "id": "step_13",
+      "type": "HTTP.Get",
+      "label": "Fetch available managers",
+      "params": {
+        "url": "http://mock/roster/available",
+        "response_variable": "roster_response"
+      },
+      "transitions": {"success": "step_14", "error": "step_bad_no_managers"}
+    },
+    {
+      "id": "step_bad_no_managers",
+      "type": "Alert",
+      "label": "No available managers",
+      "params": {"message": "No managers available - cannot assign lead."},
+      "transitions": {"success": "BadEnd"}
+    },
+    {
+      "id": "step_14",
+      "type": "JsonParse",
+      "label": "Parse managers list",
+      "params": {
+        "source": "{-Variable.roster_response-}",
+        "path": "managers",
+        "target_variable": "managers_json"
+      },
+      "transitions": {"success": "step_15", "error": "step_bad_no_managers"}
+    },
+    {
+      "id": "step_15",
+      "type": "HTTP.Get",
+      "label": "Get round-robin index",
+      "params": {
+        "url": "http://mock/roster/rr_index",
+        "response_variable": "rr_response"
+      },
+      "transitions": {"success": "step_16", "error": "step_16_reset"}
+    },
+    {
+      "id": "step_16_reset",
+      "type": "SetValue",
+      "label": "Reset round-robin index",
+      "params": {"variable": "rr_index", "value": "0"},
+      "transitions": {"success": "step_17"}
+    },
+    {
+      "id": "step_16",
+      "type": "JsonParse",
+      "label": "Parse round-robin index",
+      "params": {
+        "source": "{-Variable.rr_response-}",
+        "path": "index",
+        "target_variable": "rr_index"
+      },
+      "transitions": {"success": "step_17", "error": "step_16_reset"}
+    },
+    {
+      "id": "step_17",
+      "type": "HTTP.Get",
+      "label": "Pick assigned manager",
+      "params": {
+        "url": "http://mock/roster/pick?index={-Variable.rr_index-}&billing_tier={-Variable.billing_tier-}",
+        "response_variable": "pick_response"
+      },
+      "transitions": {"success": "step_18", "error": "step_bad_no_managers"}
+    },
+    {
+      "id": "step_18",
+      "type": "JsonParse",
+      "label": "Parse assigned manager name",
+      "params": {
+        "source": "{-Variable.pick_response-}",
+        "path": "manager_name",
+        "target_variable": "assigned_manager"
+      },
+      "transitions": {"success": "step_19", "error": "step_bad_no_managers"}
+    },
+    {
+      "id": "step_19",
+      "type": "JsonParse",
+      "label": "Parse assigned manager email",
+      "params": {
+        "source": "{-Variable.pick_response-}",
+        "path": "manager_email",
+        "target_variable": "assigned_manager_email"
+      },
+      "transitions": {"success": "step_20", "error": "step_20"},
+      "IsNotNecessarily": true
+    },
+    {
+      "id": "step_20",
+      "type": "DB.Insert",
+      "label": "Record assignment in database",
+      "params": {
+        "table": "assignments",
+        "columns": ["company_name", "tax_id", "contact_email", "assigned_manager", "billing_tier", "crm_status"],
+        "values": {
+          "company_name": "{-Variable.company_name-}",
+          "tax_id": "{-Variable.tax_id-}",
+          "contact_email": "{-Variable.contact_email-}",
+          "assigned_manager": "{-Variable.assigned_manager-}",
+          "billing_tier": "{-Variable.billing_tier-}",
+          "crm_status": "{-Variable.crm_status-}"
+        }
+      },
+      "transitions": {"success": "step_21", "error": "step_21"},
+      "IsNotNecessarily": true
+    },
+    {
+      "id": "step_21",
+      "type": "HTTP.Post",
+      "label": "Advance round-robin index",
+      "params": {
+        "url": "http://mock/roster/rr_advance",
+        "body": "{\"current_index\": \"{-Variable.rr_index-}\"}",
+        "response_variable": "rr_advance_resp"
+      },
+      "transitions": {"success": "step_22", "error": "step_22"},
+      "IsNotNecessarily": true
+    },
+    {
+      "id": "step_22",
+      "type": "Notify",
+      "label": "Notify Telegram channel",
+      "params": {
+        "channel": "sales_leads",
+        "message": "New lead assigned!\nCompany: {-Variable.company_name-}\nManager: {-Variable.assigned_manager-}\nTier: {-Variable.billing_tier-}\nContact: {-Variable.contact_email-}"
+      },
+      "transitions": {"success": "step_23", "error": "step_23"},
+      "IsNotNecessarily": true
+    },
+    {
+      "id": "step_23",
+      "type": "Alert",
+      "label": "Flow complete",
+      "params": {"message": "Lead successfully assigned to {-Variable.assigned_manager-} (tier={-Variable.billing_tier-}, crm={-Variable.crm_status-})"},
+      "transitions": {"success": ""}
+    }
+  ]
+}

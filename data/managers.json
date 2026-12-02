@@ -1,0 +1,5 @@
+[
+  {"name": "Alice Smith", "email": "alice@example.com", "available": true, "handles": ["gold", "silver"]},
+  {"name": "Bob Jones", "email": "bob@example.com", "available": true, "handles": ["silver", "bronze", "unknown"]},
+  {"name": "Carol White", "email": "carol@example.com", "available": true, "handles": ["gold", "bronze", "unknown"]}
+]

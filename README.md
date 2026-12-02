@@ -1,79 +1,119 @@
 # Lead Automation System — Case Study
 
-Production automation system that ingests incoming sales leads, enriches them from several
-external systems, and automatically assigns each lead to the right manager. Built as a
-multi-module, data-driven engine and run in production.
+A runnable, open-source demo of a production-grade lead-assignment automation pipeline.
+Ingests inbound sales emails, enriches them from a CRM and billing system, selects a
+manager via round-robin + tier routing, records the assignment, and fires a notification.
 
-> This repository is a **sanitized case study** — it documents the architecture and the
-> engineering work. It intentionally contains **no client data, no real endpoints, no
-> credentials, and no proprietary source**.
-
-## Problem
-
-Sales leads arrived by email in free-form text. A human had to read each one, look the
-company up across a CRM and a billing platform, decide the responsible manager by
-availability and workload, update several systems, and notify the team — slow and error-prone.
-
-## Solution
-
-A headless automation pipeline that does the whole flow end-to-end, unattended:
-
-```
-Incoming email (IMAP)
-      │  parse (regex) → extract company id / tax id / links
-      ▼
-Enrichment  ──►  CRM lookup (company, contacts, phones, emails)
-      │          Billing lookup (client, orders, tariffs, partners)
-      ▼
-Decision engine  ──►  pick manager (round-robin + availability + workload)
-      │
-      ▼
-Write-back  ──►  update CRM (owner, company fields, tasks)
-      │          update billing (stage transition)
-      │          update database (assignment record)
-      ▼
-Notify  ──►  team chat + Telegram
-```
-
-## Architecture
-
-- **Data-driven state machine** — the flow is ~780 discrete steps across **4 linked modules**
-  (a main orchestrator + 3 reusable sub-flows invoked with parameter passing in/out).
-- **Explicit success/error transitions** on every step, with retries, pauses/back-off, and
-  fallback branches for API rate limits and missing data.
-- **Sub-flows** are isolated and composable (booking, company creation, client-info), each
-  with its own variable scope and a clean input/output contract.
-- A global error handler reports failures to a chat channel and halts safely.
-
-## Integrations
-
-| System        | Usage                                                        |
-|---------------|-------------------------------------------------------------|
-| Email (IMAP)  | Read inbox, parse lead text                                  |
-| CRM (webhooks)| Companies, contacts, tasks, messaging, user lookup          |
-| Billing API   | Clients, prospective sales, tariffs, partners, stage changes|
-| Database      | Parameterized `UPDATE` of assignment records                |
-| Google Sheets | Active-manager roster & logs                                |
-| Telegram      | Operational alerts / error notifications                    |
-
-## Engineering highlights
-
-- Reliable parsing of messy real-world text with regular expressions.
-- Idempotent write-backs and defensive handling of partial/missing data.
-- Custom logic snippets in **C#**, **SQL** (parameterized) and **JavaScript** inside the engine.
-- Rate-limit awareness (detect limit responses + back-off).
-- Config/secrets kept out of the flow (externalized) — none are published here.
-
-## Tech
-
-`Automation / RPA` · `REST APIs & Webhooks` · `C#` · `SQL` · `JavaScript` · `IMAP` ·
-`State-machine design` · `Integrations`
-
-## Other work
-
-- **Peresmenka** — fleet / TMS management web app (Next.js + TypeScript, CI/CD): see my other repositories.
-- Portfolio: https://portfolio.astrotms.com
+> **Sanitized demo** — no client data, no real endpoints, no credentials.
+> All integrations are in-process mocks; swap them for real HTTP clients to go live.
 
 ---
 
-© Mirzo Klychev
+## Architecture
+
+```
+Email (mock)
+    │
+    ▼
+Flow Engine  ──── flows/lead_assignment.json  (data-driven state machine)
+    │
+    ├─ Regex extraction  (company, tax-ID, contact email)
+    ├─ CRM lookup        (mock → integrations/mock_crm.py)
+    ├─ Billing lookup    (mock → integrations/mock_billing.py)
+    ├─ Manager selection (round-robin + tier routing)
+    ├─ SQLite record     (integrations/db.py)
+    └─ Notification      (mock Telegram → integrations/mock_telegram.py)
+```
+
+### Module map
+
+| Path | Role |
+|---|---|
+| `engine/context.py` | Per-run mutable state (variables, lists, counters) |
+| `engine/macros.py` | `{-Variable.x-}` substitution in action params |
+| `engine/expr.py` | Safe condition evaluator for If-actions |
+| `engine/actions.py` | Action handler registry (SetValue, Regex, HTTP, DB, …) |
+| `engine/runner.py` | Main loop: entry → OnSuccess/OnError transitions |
+| `flows/lead_assignment.json` | Flow definition (30+ steps, branching, error paths) |
+| `integrations/mock_*.py` | In-process stubs for email, CRM, billing, Telegram |
+| `integrations/db.py` | SQLite helper (parametrized queries) |
+| `data/sample_emails/` | Synthetic test emails (ACME LLC, Globex, Initech) |
+| `config.py` | Env-based config — all defaults are placeholders |
+
+---
+
+## How to run
+
+```bash
+# 1. Clone
+git clone https://github.com/Mirzoumarshaykh/lead-automation-system.git
+cd lead-automation-system
+
+# 2. Create virtualenv
+python -m venv .venv
+source .venv/bin/activate      # Windows: .venv\Scripts\activate
+
+# 3. Install dependencies
+pip install -r requirements.txt
+
+# 4. Run demo
+python main.py
+
+# 5. Run tests
+pytest
+```
+
+Expected output:
+```
+[OK] Email #1: ACME LLC       → Alice Smith  (tier=gold,   crm=active)
+[OK] Email #2: Globex Corp    → Bob Jones    (tier=silver, crm=active)
+[OK] Email #3: Initech        → Bob Jones    (tier=bronze, crm=inactive)
+3/3 leads processed successfully.
+```
+
+---
+
+## Flow diagram (simplified)
+
+```
+Fetch email
+    │
+Extract fields (company / tax-ID / contact)
+    │
+CRM lookup ──(not found)──► mark "new"
+    │
+Billing lookup ──(not found)──► tier = "unknown"
+    │
+Fetch available managers
+    │
+Pick manager (round-robin, filtered by tier)
+    │
+DB.Insert (SQLite)
+    │
+Notify (Telegram mock)
+    │
+Done
+```
+
+---
+
+## Stack
+
+- **Python 3.9+** — no external runtime dependencies beyond `pytest` and `python-dotenv`
+- **SQLite** — built into Python stdlib
+- **Flow engine** — custom data-driven state machine, flow defined in JSON
+- **Mocks** — all integrations are pure Python, zero network calls needed to run
+
+---
+
+## Configuration
+
+Copy `.env.example` to `.env` and fill in real values to connect live systems:
+
+```
+CRM_BASE_URL=https://your-crm.example.com/api
+BILLING_BASE_URL=https://your-billing.example.com/api
+TELEGRAM_TOKEN=your-bot-token
+TELEGRAM_CHAT_ID=your-chat-id
+DB_PATH=leads.db
+```
